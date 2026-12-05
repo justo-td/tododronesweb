@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+.vercel
+.env*
+.DS_Store
+# Generado desde prototipo/index.html por scripts/extraer-prototipo.mjs
+/public/sitio/
+/src/generado/
