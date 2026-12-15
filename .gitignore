@@ -9,3 +9,4 @@ next-env.d.ts
 # Generado desde prototipo/index.html por scripts/extraer-prototipo.mjs
 /public/sitio/
 /src/generado/
+/public/catalogo.json
