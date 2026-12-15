@@ -155,14 +155,20 @@
   // ---------- checkout: el pedido se cobra en NexGen (pasarela hosteada; acá nunca hay datos de tarjeta) ----------
   var NEXGEN = 'https://nexgen-app.com';
   var MEDIOS = { mp: 'Mercado Pago', modo: 'MODO', payway: 'Payway', openpay: 'Openpay', transf: 'Transferencia' };
-  // Medios ya conectados en NexGen. Los demás se ocultan del checkout hasta que estén listos.
+  // Medios conectados en NexGen (con sus claves cargadas). Los demás se ocultan del checkout.
   var ACTIVOS = ['mp', 'transf'];
   function mediosActivos() {
+    fetch(NEXGEN + '/api/web/medios').then(function (r) { return r.json(); }).then(function (j) {
+      if (j && j.medios && j.medios.length) { ACTIVOS = j.medios; pintarMedios(); }
+    }).catch(function () {});
+    pintarMedios();
+  }
+  function pintarMedios() {
     var radios = d.querySelectorAll('input[name="ck-pay"]');
     Array.prototype.forEach.call(radios, function (r) {
       var on = ACTIVOS.indexOf(r.value) >= 0, label = r.closest('label');
       if (label) label.hidden = !on;
-      if (!on && r.checked) { r.checked = false; var mp = d.querySelector('input[name="ck-pay"][value="mp"]'); if (mp) mp.checked = true; }
+      if (!on && r.checked) { r.checked = false; var alt = d.querySelector('input[name="ck-pay"][value="' + ACTIVOS[0] + '"]'); if (alt) alt.checked = true; }
     });
   }
   function val(id) { var el = d.getElementById(id); return el ? el.value.trim() : ''; }
