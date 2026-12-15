@@ -112,7 +112,7 @@
       var m = /^consumer-p-(.+)$/.exec(v), P = w.TD_PRODUCTOS || {};
       if (m && P[m[1]]) ecommerce('view_item', [item(P[m[1]], P[m[1]].v[0])]);
       else if (v === 'consumer-carrito') { var c = carrito(); if (c.length) ecommerce('view_cart', c); }
-      else if (v === 'consumer-checkout') { var k = carrito(); if (k.length) ecommerce('begin_checkout', k); }
+      else if (v === 'consumer-checkout') { if (/[?&]pedido=/.test(location.search)) estadoPedido(); else { mediosActivos(); var k = carrito(); if (k.length) ecommerce('begin_checkout', k); } }
     }, 0);
   }
   // Mismo título que arma el servidor (src/app/[[...ruta]]/route.ts).
@@ -152,5 +152,99 @@
     }, 0);
   }, true);
 
-  w.TDR = { actual: actual, ir: ir, mostrada: mostrada, titulo: titulo, alCarrito: alCarrito, ref: ref, atribucion: atribucion, aRuta: aRuta };
+  // ---------- checkout: el pedido se cobra en NexGen (pasarela hosteada; acá nunca hay datos de tarjeta) ----------
+  var NEXGEN = 'https://nexgen-app.com';
+  var MEDIOS = { mp: 'Mercado Pago', modo: 'MODO', payway: 'Payway', openpay: 'Openpay', transf: 'Transferencia' };
+  // Medios conectados en NexGen (con sus claves cargadas). Los demás se ocultan del checkout.
+  var ACTIVOS = ['mp', 'transf'];
+  function mediosActivos() {
+    fetch(NEXGEN + '/api/web/medios').then(function (r) { return r.json(); }).then(function (j) {
+      if (j && j.medios && j.medios.length) { ACTIVOS = j.medios; pintarMedios(); }
+    }).catch(function () {});
+    pintarMedios();
+  }
+  function pintarMedios() {
+    var radios = d.querySelectorAll('input[name="ck-pay"]');
+    Array.prototype.forEach.call(radios, function (r) {
+      var on = ACTIVOS.indexOf(r.value) >= 0, label = r.closest('label');
+      if (label) label.hidden = !on;
+      if (!on && r.checked) { r.checked = false; var alt = d.querySelector('input[name="ck-pay"][value="' + ACTIVOS[0] + '"]'); if (alt) alt.checked = true; }
+    });
+  }
+  function val(id) { var el = d.getElementById(id); return el ? el.value.trim() : ''; }
+  function plano(a) {
+    var u = (a && a.ultimo) || {}, o = {};
+    ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'referrer'].forEach(function (k) { if (u[k]) o[k] = String(u[k]).slice(0, 500); });
+    if (u.landing) o.landing_page = location.origin + String(u.landing).slice(0, 300);
+    return o;
+  }
+  // form: el formulario ya validado por el sitio; cart y P: carrito y catálogo del sitio; avisar(texto): muestra un error.
+  function pagar(form, cart, P, avisar) {
+    var btn = form.querySelector('button[type="submit"]'), txt = btn ? btn.textContent : '';
+    var pay = (form.querySelector('input[name="ck-pay"]:checked') || {}).value || 'mp';
+    var dl2 = (form.querySelector('input[name="ck-dl"]:checked') || {}).value || 'envio';
+    var fa = d.getElementById('ck-fa');
+    var body = {
+      cart: cart.map(function (x) { return { sku: P[x.s].v[x.i].sku, qty: x.q }; }),
+      buyer: { name: val('ck-nom'), email: val('ck-mail'), phone: val('ck-tel') },
+      delivery: dl2 === 'retiro' ? { method: 'retiro' } : { method: 'envio', postal_code: val('ck-cp'), province: val('ck-loc'), address: val('ck-dir') },
+      invoice: { a: !!(fa && fa.checked), tax_id: fa && fa.checked ? val('ck-cuit').replace(/\D/g, '') : '', national_id: val('ck-dni').replace(/\D/g, '') },
+      pay: pay,
+      ref: 'TD-' + ref(),
+      atrib: plano(atribucion())
+    };
+    if (btn) { btn.disabled = true; btn.textContent = pay === 'transf' ? 'Confirmando…' : 'Abriendo ' + (MEDIOS[pay] || 'el pago') + '…'; }
+    var fin = function (msg) { if (btn) { btn.disabled = false; btn.textContent = txt; } avisar(msg); };
+    fetch(NEXGEN + '/api/web/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }, function () { return { ok: false, j: {} }; }); })
+      .then(function (x) {
+        if (!x.ok || !x.j.number) return fin(x.j.error || 'No pudimos procesar el pedido. Probá de nuevo o escribinos por WhatsApp.');
+        dl.push({ event: 'add_payment_info', payment_type: MEDIOS[pay] || pay, ecommerce: { transaction_id: x.j.number } });
+        location.href = x.j.redirect || x.j.status_url;
+      })
+      .catch(function () { fin('No hay conexión. Revisá internet y probá de nuevo.'); });
+  }
+
+  // Vuelta de la pasarela (/consumer/checkout?pedido=TD-…&t=…): muestra el estado del pedido.
+  var consultas = 0;
+  function estadoPedido() {
+    var q = new URLSearchParams(location.search), n = q.get('pedido'), t = q.get('t');
+    if (!n || !t) return;
+    var form = d.querySelector('[data-ck-form]'), ok = d.querySelector('[data-ck-ok]');
+    if (!form || !ok) return;
+    form.hidden = true; ok.hidden = false;
+    var num = ok.querySelector('[data-ck-n]'), msg = ok.querySelector('[data-ck-pay]'), h = ok.querySelector('h2');
+    if (num) num.textContent = n;
+    if (msg) msg.textContent = 'Consultando el estado del pago…';
+    fetch(NEXGEN + '/api/web/pedido?n=' + encodeURIComponent(n) + '&t=' + encodeURIComponent(t), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (p) {
+        if (!p || !p.status) { if (msg) msg.textContent = 'No encontramos ese pedido. Escribinos por WhatsApp y lo vemos.'; return; }
+        var vaciar = function () { try { localStorage.removeItem('td-cart2'); } catch (e) {} };
+        if (p.status === 'pagado') {
+          vaciar();
+          if (h) h.textContent = '¡Listo! Tu pago está acreditado.';
+          if (msg) msg.textContent = p.delivery === 'retiro' ? 'Te avisamos por email cuando esté listo para retirar.' : 'Ya estamos preparando el envío. Te mandamos el seguimiento por email.';
+          var clave = 'td-compra-' + p.number;
+          if (!localStorage.getItem(clave)) {
+            try { localStorage.setItem(clave, '1'); } catch (e) {}
+            dl.push({ event: 'purchase', ecommerce: { transaction_id: p.number, value: p.amount, currency: 'ARS', items: p.items.map(function (i) { return { item_name: i.name, item_variant: i.variant, price: i.unit_price, quantity: i.qty }; }) } });
+          }
+        } else if (p.status === 'pendiente' && p.provider === 'transferencia') {
+          vaciar();
+          if (h) h.textContent = '¡Listo, recibimos tu pedido!';
+          if (msg) msg.textContent = 'Te mandamos por email los datos para transferir. Reservamos el stock por 48 h.';
+        } else if (p.status === 'pendiente') {
+          if (h) h.textContent = 'Tu pago está en proceso.';
+          if (msg) msg.textContent = 'Te avisamos por email apenas se acredite.';
+          if (consultas++ < 12) setTimeout(estadoPedido, 5000);
+        } else {
+          if (h) h.textContent = 'El pago no se completó.';
+          if (msg) msg.textContent = 'Tu carrito sigue guardado: podés volver a intentarlo con otro medio de pago, o escribinos por WhatsApp.';
+        }
+      })
+      .catch(function () { if (msg) msg.textContent = 'No pudimos consultar el pago. Revisá tu email o escribinos por WhatsApp.'; });
+  }
+
+  w.TDR = { actual: actual, ir: ir, mostrada: mostrada, titulo: titulo, alCarrito: alCarrito, ref: ref, atribucion: atribucion, aRuta: aRuta, pagar: pagar, estadoPedido: estadoPedido };
 })();

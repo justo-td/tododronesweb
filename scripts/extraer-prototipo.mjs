@@ -47,6 +47,11 @@ patch(
 );
 // Medición: catálogo visible para td.js y carrito (agregar) sin tocar la lógica.
 patch("var CBY = {}; C.forEach(function (p) { CBY[p.slug] = p; });", "var CBY = {}; C.forEach(function (p) { CBY[p.slug] = p; }); window.TD_PRODUCTOS = CBY;");
+// Checkout real: el pedido se cobra en NexGen (pasarela hosteada). Ver public/td/td.js (TDR.pagar).
+patch(
+  "var n = 'TD-' + Math.floor(100000 + Math.random() * 899999), pay = ($('input[name=\"ck-pay\"]:checked', ck) || {}).value;",
+  "TDR.pagar(ck, CART, CBY, alertBox); return;",
+);
 patch(
   "if (ex) ex.q++; else CART.push({ s: s, i: i, q: 1 });",
   "if (ex) ex.q++; else CART.push({ s: s, i: i, q: 1 }); TDR.alCarrito(CBY[s], CBY[s].v[i]);",
@@ -108,4 +113,7 @@ writeFileSync("public/sitio/estilos.css", css);
 writeFileSync("public/sitio/iconos.js", iconos);
 writeFileSync("public/sitio/app.js", app);
 writeFileSync("src/generado/sitio.json", JSON.stringify({ version, body, routes }));
+// Catálogo para NexGen: el checkout recalcula el pedido con estos precios (nunca con los del navegador).
+const productos = jsonArray("C").flatMap((p) => p.v.map((v) => ({ sku: v.sku, slug: p.slug, nombre: p.n, variante: v.n, precio: v.p ?? null, stock: v.st ?? "" })));
+writeFileSync("public/catalogo.json", JSON.stringify({ version, generado: new Date().toISOString(), productos }));
 console.log(`Prototipo separado: ${routes.length} rutas, versión ${version}.`);
