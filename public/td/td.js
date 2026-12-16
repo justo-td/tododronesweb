@@ -163,7 +163,19 @@
     }).catch(function () {});
     pintarMedios();
   }
+  // Openpay no está en el diseño del prototipo: se suma la opción cuando NexGen la informa activa.
+  function sumarOpenpay() {
+    if (ACTIVOS.indexOf('openpay') < 0 || d.querySelector('input[name="ck-pay"][value="openpay"]')) return;
+    var transf = d.querySelector('input[name="ck-pay"][value="transf"]');
+    var antes = transf && transf.closest('label');
+    if (!antes) return;
+    var l = d.createElement('label');
+    l.className = 'combo';
+    l.innerHTML = '<input type="radio" name="ck-pay" value="openpay"><b>Openpay</b><span class="cp">Tarjetas</span><span class="cd">Crédito o débito, en el checkout de Openpay (BBVA).</span><span></span>';
+    antes.parentNode.insertBefore(l, antes);
+  }
   function pintarMedios() {
+    sumarOpenpay();
     var radios = d.querySelectorAll('input[name="ck-pay"]');
     Array.prototype.forEach.call(radios, function (r) {
       var on = ACTIVOS.indexOf(r.value) >= 0, label = r.closest('label');
