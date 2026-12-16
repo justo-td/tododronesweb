@@ -176,6 +176,7 @@
   }
   function pintarMedios() {
     sumarOpenpay();
+    marcarMedios();
     var radios = d.querySelectorAll('input[name="ck-pay"]');
     Array.prototype.forEach.call(radios, function (r) {
       var on = ACTIVOS.indexOf(r.value) >= 0, label = r.closest('label');
@@ -258,5 +259,63 @@
       .catch(function () { if (msg) msg.textContent = 'No pudimos consultar el pago. Revisá tu email o escribinos por WhatsApp.'; });
   }
 
-  w.TDR = { actual: actual, ir: ir, mostrada: mostrada, titulo: titulo, alCarrito: alCarrito, ref: ref, atribucion: atribucion, aRuta: aRuta, pagar: pagar, estadoPedido: estadoPedido };
+  // ---------- precios, promos, stock y financiación de NexGen (Gestión de ventas) ----------
+  // La página trae window.TD_NEXGEN (se regenera cada minuto). Si NexGen no publica, quedan los precios del prototipo.
+  var NX = w.TD_NEXGEN && w.TD_NEXGEN.publicado ? w.TD_NEXGEN : null;
+  var FIN = NX && NX.financiacion && NX.financiacion.length ? NX.financiacion : null;
+  var PAY = { mp: 'mercadopago', modo: 'modo', payway: 'payway', openpay: 'openpay', transf: 'transferencia' };
+  function aplicarCatalogo(C) {
+    if (!NX || !NX.productos) return;
+    var by = {};
+    NX.productos.forEach(function (x) { by[x.sku] = x; });
+    C.forEach(function (p) {
+      (p.v || []).forEach(function (v) {
+        var x = by[v.sku];
+        if (!x) return;
+        v.p = x.precio;
+        if (x.precio_antes) v.pa = x.precio_antes; else delete v.pa;
+        if (x.iva != null) v.iva = x.iva / 100;
+        if (x.stock === 'sin') v.st = 'no';
+        else if (x.stock === 'ok' && (v.st === 'no' || v.st === 'pc')) v.st = 'ok';
+      });
+    });
+  }
+  function pct(n) { return String(Math.abs(n)).replace('.', ','); }
+  function unPago(medio) { return FIN && FIN.filter(function (f) { return f.medio === medio && f.cuotas === 1; })[0]; }
+  // Leyenda corta: cuotas sin interés (o las más largas) y el descuento por transferencia, según lo que rige hoy.
+  function cuotasCorto() {
+    if (!FIN) return 'Hasta 18 cuotas con Mercado Pago';
+    var largas = FIN.filter(function (f) { return f.cuotas > 1; });
+    var sin = largas.filter(function (f) { return f.recargo_pct <= 0; }).sort(function (a, b) { return b.cuotas - a.cuotas; })[0];
+    var max = largas.sort(function (a, b) { return b.cuotas - a.cuotas; })[0];
+    var t = sin ? 'Hasta ' + sin.cuotas + ' cuotas sin interés con ' + sin.etiqueta : max ? 'Hasta ' + max.cuotas + ' cuotas con ' + max.etiqueta : '';
+    var tr = unPago('transferencia');
+    if (tr && tr.recargo_pct < 0) t += (t ? ' · ' : '') + pct(tr.recargo_pct) + ' % off por transferencia';
+    return t || 'Pagá con tarjeta o transferencia';
+  }
+  // Detalle de la ficha: precio con cada medio que rige hoy y el valor de cada cuota.
+  function cuotasLista(precio, money) {
+    if (!FIN || !precio) return '<li>1 pago o transferencia: ' + money(precio) + '</li><li>Cuotas con tarjeta: el monto de cada cuota, el total y el <b>CFT</b> se muestran al pagar.</li>';
+    return FIN.map(function (f) {
+      var total = Math.round(precio * (1 + f.recargo_pct / 100));
+      var extra = f.recargo_pct < 0 ? ' (' + pct(f.recargo_pct) + ' % off)' : f.recargo_pct === 0 && f.cuotas > 1 ? ' sin interés' : '';
+      return '<li>' + f.etiqueta + ': ' + (f.cuotas > 1 ? f.cuotas + ' cuotas de ' + money(total / f.cuotas) + ' (total ' + money(total) + ')' : money(total)) + extra + '</li>';
+    }).join('') + '<li>El <b>CFT</b> y el total final los informa cada medio al pagar.</li>';
+  }
+  // En el checkout: descuento o recargo de cada medio en 1 pago, según lo que rige hoy.
+  function marcarMedios() {
+    if (!FIN) return;
+    Array.prototype.forEach.call(d.querySelectorAll('input[name="ck-pay"]'), function (r) {
+      var f = unPago(PAY[r.value]), label = r.closest('label');
+      if (!label || label.querySelector('[data-nx]')) return;
+      if (!f || !f.recargo_pct) return;
+      var s = d.createElement('span');
+      s.setAttribute('data-nx', '');
+      s.className = 'cs2';
+      s.textContent = f.recargo_pct < 0 ? pct(f.recargo_pct) + ' % off' : '+' + pct(f.recargo_pct) + ' %';
+      label.appendChild(s);
+    });
+  }
+
+  w.TDR = { actual: actual, ir: ir, mostrada: mostrada, titulo: titulo, alCarrito: alCarrito, ref: ref, atribucion: atribucion, aRuta: aRuta, pagar: pagar, estadoPedido: estadoPedido, aplicarCatalogo: aplicarCatalogo, cuotasCorto: cuotasCorto, cuotasLista: cuotasLista };
 })();
