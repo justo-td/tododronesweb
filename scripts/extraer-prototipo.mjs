@@ -46,7 +46,15 @@ patch(
   "document.title = TDR.titulo(h, t);",
 );
 // Medición: catálogo visible para td.js y carrito (agregar) sin tocar la lógica.
-patch("var CBY = {}; C.forEach(function (p) { CBY[p.slug] = p; });", "var CBY = {}; C.forEach(function (p) { CBY[p.slug] = p; }); window.TD_PRODUCTOS = CBY;");
+// Precios, promos y stock de NexGen (Gestión de ventas): se aplican antes de armar el sitio. Ver TDR.aplicarCatalogo.
+patch("var CBY = {}; C.forEach(function (p) { CBY[p.slug] = p; });", "TDR.aplicarCatalogo(C); var CBY = {}; C.forEach(function (p) { CBY[p.slug] = p; }); window.TD_PRODUCTOS = CBY;");
+// Financiación del día (NexGen): leyenda de cuotas de las tarjetas y detalle de la ficha.
+patch("'<span class=\"q\">Hasta 18 cuotas con Mercado Pago</span>'", "'<span class=\"q\">' + TDR.cuotasCorto() + '</span>'");
+patch("'<span class=\"cuo\">Hasta <b>18 cuotas con Mercado Pago</b> · 12 cuotas con MODO</span>'", "'<span class=\"cuo\">' + TDR.cuotasCorto() + '</span>'");
+patch(
+  "'<details><summary>Ver cuotas y CFT</summary><ul><li>1 pago o transferencia: ' + money(v.p) + '</li><li>Cuotas con tarjeta: el monto de cada cuota, el total y el <b>CFT</b> se muestran desde Mercado Pago y MODO. <span class=\"pend\">[a conectar]</span></li>",
+  "'<details><summary>Ver cuotas y CFT</summary><ul>' + TDR.cuotasLista(v.p, money) + '",
+);
 // Checkout real: el pedido se cobra en NexGen (pasarela hosteada). Ver public/td/td.js (TDR.pagar).
 patch(
   "var n = 'TD-' + Math.floor(100000 + Math.random() * 899999), pay = ($('input[name=\"ck-pay\"]:checked', ck) || {}).value;",

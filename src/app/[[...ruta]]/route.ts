@@ -1,8 +1,26 @@
 import { SITIO, SITIO_URL, INDEXAR, SIN_INDEXAR, aRuta, rutaDe, todasLasRutas } from "@/lib/rutas";
 
-// Cada dirección se genera una sola vez al publicar (HTML estático, rápido y fácil de leer para Google).
+// Cada dirección es HTML estático (rápido y fácil de leer para Google) que se regenera cada minuto con los precios,
+// promos, stock y financiación que publica NexGen (Gestión de ventas).
 export const dynamic = "force-static";
 export const dynamicParams = false;
+export const revalidate = 60;
+
+const NEXGEN_CATALOGO = "https://nexgen-app.com/api/web/catalogo";
+
+/** Catálogo del día publicado por NexGen. Si NexGen no responde o no publica, la web usa los precios del prototipo. */
+async function catalogoNexgen(): Promise<string> {
+  try {
+    const res = await fetch(NEXGEN_CATALOGO, { next: { revalidate: 60 }, signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return "null";
+    const j = (await res.json()) as { publicado?: boolean };
+    if (!j || j.publicado !== true) return "null";
+    // JSON dentro de <script>: sin "<" para que nada pueda cerrar la etiqueta.
+    return JSON.stringify(j).replace(/</g, "\\u003c");
+  } catch {
+    return "null";
+  }
+}
 
 export function generateStaticParams() {
   return todasLasRutas().map((r) => ({ ruta: r === "/" ? [] : r.slice(1).split("/") }));
@@ -30,6 +48,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/[[...ruta]]">) {
   const descripcion = r.description || "TodoDrones: drones DJI para Agricultura, Consumer y Enterprise, con garantía oficial.";
   const indexar = INDEXAR && !SIN_INDEXAR.has(r.view) && !r.alias;
   const v = SITIO.version;
+  const nexgen = await catalogoNexgen();
 
   const gtmHead = GTM_ID
     ? `<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer',${JSON.stringify(GTM_ID)});</script>`
@@ -65,6 +84,7 @@ ${gtmHead}
 <body>
 ${gtmBody}
 ${cuerpo(visible)}
+<script>window.TD_NEXGEN=${nexgen};</script>
 <script src="/td/td.js?v=${v}"></script>
 <script src="/sitio/iconos.js?v=${v}"></script>
 <script src="/sitio/app.js?v=${v}"></script>
